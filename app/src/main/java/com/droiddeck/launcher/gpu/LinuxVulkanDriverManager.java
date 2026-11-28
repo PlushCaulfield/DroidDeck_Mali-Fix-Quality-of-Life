@@ -94,6 +94,7 @@ public class LinuxVulkanDriverManager {
     }
 
     public String installDriver(Uri zipUri, String displayName) throws IOException {
+            if (looksLikeZstd(zipUri)) return installFromTarZst(zipUri, displayName);
         File tmpDir = newStagingDir();
         boolean keep = false;
         try {
@@ -130,6 +131,99 @@ public class LinuxVulkanDriverManager {
         }
     }
 
+    private boolean looksLikeZstd(Uri uri) {
+    try (InputStream is = context.getContentResolver().openInputStream(uri)) {
+        if (is == null) return false;
+        byte[] h = new byte[4];
+        int n = 0;
+        while (n < h.length) {
+            int r = is.read(h, n, h.length - n);
+            if (r < 0) break;
+            n += r;
+        }
+        return n == 4 && (h[0] & 0xff) == 0x28 && (h[1] & 0xff) == 0xb5
+                && (h[2] & 0xff) == 0x2f && (h[3] & 0xff) == 0xfd;
+    } catch (IOException e) {
+        return false;
+    }
+}
+
+private static int libraryRank(String name) {
+    return name.startsWith("libvulkan_freedreno") ? 0 : 1;
+}
+
+private static File findLibrary(File dir) {
+    File best = null;
+    int bestRank = 99;
+    File[] kids = dir.listFiles();
+    if (kids == null) return null;
+    for (File f : kids) {
+        File found = null;
+        if (f.isDirectory()) found = findLibrary(f);
+        else if (f.getName().startsWith("libvulkan_") && f.getName().endsWith(".so")) found = f;
+        if (found != null) {
+            int rank = libraryRank(found.getName());
+            if (rank < bestRank) {
+                best = found;
+                bestRank = rank;
+            }
+        }
+    }
+    return best;
+}
+
+private static File findNamed(File dir, String name) {
+    File[] kids = dir.listFiles();
+    if (kids == null) return null;
+    for (File f : kids) {
+        if (f.isDirectory()) {
+            File r = findNamed(f, name);
+            if (r != null) return r;
+        } else if (f.getName().equals(name)) {
+            return f;
+        }
+    }
+    return null;
+}
+
+private String installFromTarZst(Uri uri, String displayName) throws IOException {
+    File tmpDir = newStagingDir();
+    File unpack = new File(tmpDir, "unpack");
+    boolean keep = false;
+    try {
+        try (InputStream is = context.getContentResolver().openInputStream(uri)) {
+            if (is == null) throw new IOException("cannot open " + uri);
+            if (!com.droiddeck.launcher.core.TarZst.extract(is, unpack)) throw new IOException("cannot unpack " + uri);
+        }
+        File lib = findLibrary(unpack);
+        JSONObject meta = null;
+        File metaFile = findNamed(unpack, META_NAME);
+        if (metaFile != null) {
+            try {
+                meta = new JSONObject(new String(Files.readAllBytes(metaFile.toPath()), StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                Log.w(TAG, "meta.json unreadable, ignoring: " + e.getMessage());
+            }
+        }
+        String soName = null;
+        if (lib != null) {
+            Files.copy(lib.toPath(), new File(tmpDir, LIB_NAME).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            soName = lib.getName();
+        }
+        FileUtils.delete(unpack);
+        String name = displayName;
+        if (name != null) {
+            String low = name.toLowerCase();
+            if (low.endsWith(".tar.zst")) name = name.substring(0, name.length() - 8);
+            else if (low.endsWith(".tzst")) name = name.substring(0, name.length() - 5);
+        }
+        String id = adopt(tmpDir, soName, meta, name);
+        keep = true;
+        return id;
+    } finally {
+        if (!keep) FileUtils.delete(tmpDir);
+    }
+}
     File newStagingDir() throws IOException {
         File tmpDir = new File(rootDir, ".tmp-" + System.nanoTime());
         FileUtils.delete(tmpDir);
