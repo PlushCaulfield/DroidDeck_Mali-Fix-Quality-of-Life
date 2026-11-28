@@ -407,6 +407,7 @@ if [ -z "${BL_INSIDE:-}" ]; then
   fi
   [ "$mode" = steam ] && args+=(--default-touch-mode 4)
   [ "${BL_HDR:-0}" = 1 ] && args+=(--hdr-enabled)
+  args+=(--disable-color-management)
   [ -n "${BL_GAMESCOPE_ARGS:-}" ] && read -r -a _bl_extra <<<"$BL_GAMESCOPE_ARGS" && args+=("${_bl_extra[@]}")
   if [ "$mode" = steam ] && [ "${BL_MANGOAPP:-1}" = 1 ] \
      && [ "${BL_STEAM_UI:-}" != desktop ] && command -v mangoapp >/dev/null 2>&1; then
