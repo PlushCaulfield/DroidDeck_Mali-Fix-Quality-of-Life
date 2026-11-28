@@ -571,7 +571,7 @@
     <string name="comp_in_use">%1$s in use: %2$s</string>
     <string name="comp_waits">Waits until the game closes</string>
     <string name="comp_applies_next_game">Applies the next time a game starts</string>
-    <string name="comp_import_zip">Import .zip</string>
+        <string name="comp_import_zip">Import .zip / .tzst</string>
     <string name="comp_reading">Reading Protons…</string>
     <string name="comp_no_proton">No Proton installed yet. Start Steam once to download its ARM64 Proton, or add GE-Proton, CachyOS or DroidDeck-Proton from Setup.</string>
     <string name="comp_original">Original · %1$s</string>
@@ -1522,7 +1522,7 @@
     <string name="comp_download_failed">Download failed: %1$s</string>
     <string name="drivers_pick_linux">Choose a Linux runtime driver (-Linux zip or Android + Linux bundle)</string>
     <string name="drivers_pick_android">Choose a display driver (AdrenoTools zip or Android + Linux bundle)</string>
-    <string name="drivers_pick_any">Choose a driver zip or an Android + Linux bundle</string>
+    <string name="drivers_pick_any">Choose a driver archive (.zip, .tzst, .tar.zst) or an Android + Linux bundle</string>
     <string name="main_pkg_problem">%1$s: %2$s</string>
     <string name="main_removing_named">Removing %1$s…</string>
     <string name="main_forgetting_named">Forgetting %1$s…</string>
