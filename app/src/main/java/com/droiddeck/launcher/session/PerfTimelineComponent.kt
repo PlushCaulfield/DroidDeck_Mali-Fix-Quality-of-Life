@@ -23,6 +23,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
     private var lastMs = 0L
     private var startMs = 0L
     private var lines = 0
+    private var ownLast = -1L
 
     override fun start() {
         running = true
@@ -31,7 +32,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
                 file.parentFile?.mkdirs()
                 writer = BufferedWriter(FileWriter(file, true))
                 writer?.write("# perf-timeline: one line per second; pct = share of one core (100 = one core busy)\n")
-                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10\n")
+                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10,logger_cpu_pct\n")
                 writer?.flush()
                 true
             } catch (e: Exception) {
@@ -65,6 +66,9 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val now = SystemClock.elapsedRealtime()
         val dtSec = ((now - lastMs).coerceAtLeast(1L)) / 1000.0
         lastMs = now
+                val own = cpuTicks(File("/proc/self/task/" + android.os.Process.myTid() + "/stat"))
+        val ownPct = if (own != null && ownLast >= 0 && !first) pct(own - ownLast, dtSec).toString() else ""
+        if (own != null) ownLast = own
 
         val procs = ArrayList<Proc>()
         val seen = HashSet<Int>()
@@ -117,6 +121,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
             gpuMhz,
             memAvailableMb(),
             psiSome10(),
+                        ownPct,
         ).joinToString(",")
         writer?.write(line + "\n")
         writer?.flush()
