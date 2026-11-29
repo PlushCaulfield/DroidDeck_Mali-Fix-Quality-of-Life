@@ -523,7 +523,11 @@ class SessionService : Service() {
             components.add(encoder)
             guest.add("BL_VENC_SOCKET=" + encoder.socket.absolutePath)
         }
-        startVkBridge(guest, sessionDir)
+                startVkBridge(guest, sessionDir)
+        PerfTimelineComponent(File(sessionDir, "perf-timeline.csv")).let {
+            it.attach(this)
+            components.add(it)
+        }
 
         guest.add("BL_WIDTH=" + size.first)
         guest.add("BL_HEIGHT=" + size.second)
