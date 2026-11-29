@@ -1,0 +1,175 @@
+package com.droiddeck.launcher.session
+
+import android.os.SystemClock
+import android.util.Log
+import com.droiddeck.launcher.core.SessionPart
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileWriter
+
+/**
+ * Once a second writes one line to perf-timeline.csv in the session folder: what the game and the
+ * session's programs spent the CPU on, CPU and GPU clocks, free memory. Only reads small files from
+ * /proc and /sys, so it costs almost nothing. A source that cannot be read leaves its column empty.
+ *
+ * "pct" is a share of ONE core: 100 = one core fully busy, 250 = two and a half cores.
+ */
+class PerfTimelineComponent(private val file: File) : SessionPart() {
+    @Volatile private var running = false
+    private var thread: Thread? = null
+    private var writer: BufferedWriter? = null
+    private val lastProc = HashMap<Int, Long>()
+    private val lastTask = HashMap<Int, Long>()
+    private var lastMs = 0L
+    private var startMs = 0L
+    private var lines = 0
+
+    override fun start() {
+        running = true
+        thread = Thread({
+            val opened = try {
+                file.parentFile?.mkdirs()
+                writer = BufferedWriter(FileWriter(file, true))
+                writer?.write("# perf-timeline: one line per second; pct = share of one core (100 = one core busy)\n")
+                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10\n")
+                writer?.flush()
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "perf-timeline: cannot open ${file.path}: ${e.message}")
+                false
+            }
+            if (opened) {
+                startMs = SystemClock.elapsedRealtime()
+                lastMs = startMs
+                try { sample(true) } catch (e: Exception) { Log.w(TAG, "perf-timeline: ${e.message}") }
+                while (running && lines < MAX_LINES) {
+                    try { Thread.sleep(PERIOD_MS) } catch (e: InterruptedException) { break }
+                    if (!running) break
+                    try { sample(false) } catch (e: Exception) { Log.w(TAG, "perf-timeline: ${e.message}") }
+                }
+                try { writer?.close() } catch (e: Exception) {}
+                writer = null
+            }
+        }, "perf-timeline").apply { isDaemon = true; start() }
+    }
+
+    override fun stop() {
+        running = false
+        thread?.interrupt()
+        thread = null
+    }
+
+    private class Proc(val pid: Int, val name: String, val delta: Long)
+
+    private fun sample(first: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val dtSec = ((now - lastMs).coerceAtLeast(1L)) / 1000.0
+        lastMs = now
+
+        val procs = ArrayList<Proc>()
+        val seen = HashSet<Int>()
+        val pids = File("/proc").list() ?: emptyArray()
+        for (name in pids) {
+            val pid = name.toIntOrNull() ?: continue
+            val ticks = cpuTicks(File("/proc/$pid/stat")) ?: continue
+            seen.add(pid)
+            val before = lastProc.put(pid, ticks)
+            if (first || before == null) continue
+            val delta = (ticks - before).coerceAtLeast(0L)
+            val comm = readText(File("/proc/$pid/comm"))?.trim().orEmpty()
+            procs.add(Proc(pid, comm, delta))
+        }
+        lastProc.keys.retainAll(seen)
+
+        val game = procs.filter { it.name.endsWith(".exe") && it.name !in SKIP }.maxByOrNull { it.delta }
+        var threads = ""
+        if (game != null) {
+            val tasks = ArrayList<Pair<Int, Long>>()
+            val tids = File("/proc/${game.pid}/task").list() ?: emptyArray()
+            val seenTasks = HashSet<Int>()
+            for (t in tids) {
+                val tid = t.toIntOrNull() ?: continue
+                val ticks = cpuTicks(File("/proc/${game.pid}/task/$tid/stat")) ?: continue
+                seenTasks.add(tid)
+                val before = lastTask.put(tid, ticks) ?: continue
+                tasks.add(tid to (ticks - before).coerceAtLeast(0L))
+            }
+            lastTask.keys.retainAll(seenTasks)
+            threads = tasks.sortedByDescending { it.second }.take(4).joinToString(";") { (tid, d) ->
+                val n = readText(File("/proc/${game.pid}/task/$tid/comm"))?.trim().orEmpty().replace(',', '_').replace(';', '_')
+                "$n:${pct(d, dtSec)}"
+            }
+        }
+        val top = procs.sortedByDescending { it.delta }.take(4).filter { it.delta > 0 }
+            .joinToString(";") { "${it.name.replace(',', '_').replace(';', '_')}:${pct(it.delta, dtSec)}" }
+
+        val gpuBusy = readText(File("/sys/kernel/gpu/gpu_busy"))?.trim()?.filter { it.isDigit() }.orEmpty()
+        val gpuMhz = readText(File("/sys/kernel/gpu/gpu_clock"))?.trim()?.filter { it.isDigit() }.orEmpty()
+        val line = listOf(
+            "%.0f".format((now - startMs) / 1000.0),
+            game?.name.orEmpty(),
+            game?.let { pct(it.delta, dtSec).toString() }.orEmpty(),
+            threads,
+            top,
+            freqMhz("policy0", 0),
+            freqMhz("policy4", 4),
+            gpuBusy,
+            gpuMhz,
+            memAvailableMb(),
+            psiSome10(),
+        ).joinToString(",")
+        writer?.write(line + "\n")
+        writer?.flush()
+        lines++
+    }
+
+    private fun pct(deltaTicks: Long, dtSec: Double): Long = Math.round(deltaTicks / dtSec)
+
+    private fun freqMhz(policy: String, cpu: Int): String {
+        val khz = readText(File("/sys/devices/system/cpu/cpufreq/$policy/scaling_cur_freq"))
+            ?: readText(File("/sys/devices/system/cpu/cpu$cpu/cpufreq/scaling_cur_freq"))
+            ?: return ""
+        return khz.trim().toLongOrNull()?.let { (it / 1000).toString() }.orEmpty()
+    }
+
+    private fun memAvailableMb(): String {
+        val text = readText(File("/proc/meminfo")) ?: return ""
+        for (l in text.lineSequence()) {
+            if (l.startsWith("MemAvailable:")) {
+                return l.filter { it.isDigit() }.toLongOrNull()?.let { (it / 1024).toString() }.orEmpty()
+            }
+        }
+        return ""
+    }
+
+    private fun psiSome10(): String {
+        val text = readText(File("/proc/pressure/memory")) ?: return ""
+        val some = text.lineSequence().firstOrNull { it.startsWith("some") } ?: return ""
+        return some.split(' ').firstOrNull { it.startsWith("avg10=") }?.removePrefix("avg10=").orEmpty()
+    }
+
+    companion object {
+        private const val TAG = "SessionService"
+        private const val PERIOD_MS = 1000L
+        private const val MAX_LINES = 20_000
+        private val SKIP = setOf(
+            "explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe",
+            "rpcss.exe", "conhost.exe", "steam.exe", "steamwebhelper.exe", "wineboot.exe",
+            "start.exe", "tabtip.exe", "gldriverquery.exe", "crashhandler.exe",
+        )
+
+        private fun readText(f: File): String? = try { f.readText() } catch (e: Exception) { null }
+
+        // utime + stime (fields 14 and 15 of /proc/<pid>/stat, counted after the closing ')' of the name).
+        private fun cpuTicks(f: File): Long? {
+            val text = readText(f) ?: return null
+            val close = text.lastIndexOf(')')
+            if (close < 0) return null
+            val parts = text.substring(close + 2).split(' ')
+            if (parts.size < 13) return null
+            val u = parts[11].toLongOrNull() ?: return null
+            val s = parts[12].toLongOrNull() ?: return null
+            return u + s
+        }
+    }
+}
