@@ -210,6 +210,20 @@ private String installFromTarZst(Uri uri, String displayName) throws IOException
             Files.copy(lib.toPath(), new File(tmpDir, LIB_NAME).toPath(), StandardCopyOption.REPLACE_EXISTING);
             soName = lib.getName();
         }
+                    File serverLib = findNamed(unpack, "libvirgl_test_server.so");
+            if (serverLib != null && serverLib.getParentFile() != null) {
+                File serverDir = new File(tmpDir, "server");
+                serverDir.mkdirs();
+                File[] siblings = serverLib.getParentFile().listFiles();
+                if (siblings != null) {
+                    for (File f : siblings) {
+                        if (!f.isFile() || !f.getName().endsWith(".so")) continue;
+                        File to = new File(serverDir, f.getName());
+                        Files.copy(f.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        to.setExecutable(true, false);
+                    }
+                }
+            }
         FileUtils.delete(unpack);
         String name = displayName;
         if (name != null) {
