@@ -32,6 +32,10 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
     private var nextOpenMs = 0L
     private val frameTimes = LongArray(HudFrames.CAPACITY)
     private val frameStamps = LongArray(HudFrames.CAPACITY)
+    private var gamePid = 0
+    private var busyBefore = false
+    private var quietSec = 0
+    private val stallFile = File(file.parentFile, "stall.txt")
 
     override fun start() {
         running = true
@@ -106,6 +110,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val serverThreads = if (server != null) threadsOf(server.pid, dtSec, seenTasks) else ""
         val compThreads = if (comp != null) threadsOf(comp.pid, dtSec, seenTasks) else ""
         lastTask.keys.retainAll(seenTasks)
+                watchStall(game, server, comp, dtSec)
 
         val top = procs.sortedByDescending { it.delta }.take(4).filter { it.delta > 0 }
             .joinToString(";") { "${it.name.replace(',', '_').replace(';', '_')}:${pct(it.delta, dtSec)}" }
@@ -133,6 +138,67 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         writer?.write(line + "\n")
         writer?.flush()
         lines++
+    }
+        // Watches for the game going quiet: it was busy (50% of a core or more), then stays under 15%
+    // for 3 seconds. Then writes what every thread of the game, the bridge server and gamescope is
+    // doing into stall.txt (again after 10 s and 30 s, to see if anything changes).
+    private fun watchStall(game: Proc?, server: Proc?, comp: Proc?, dtSec: Double) {
+        val gp = if (game != null) pct(game.delta, dtSec) else -1L
+        if (game != null && gp >= 50) {
+            gamePid = game.pid
+            busyBefore = true
+            quietSec = 0
+            return
+        }
+        if (!busyBefore || gamePid == 0) return
+        if (!File("/proc/$gamePid").exists()) {
+            try { stallFile.appendText("=== game process $gamePid is gone (t=" + (SystemClock.elapsedRealtime() - startMs) / 1000 + " s)\n") } catch (e: Exception) {}
+            busyBefore = false
+            return
+        }
+        if (gp > 14) {
+            quietSec = 0
+            return
+        }
+        quietSec++
+        if (quietSec == 3 || quietSec == 10 || quietSec == 30) dumpStall(quietSec, server, comp)
+    }
+
+    private fun dumpStall(sec: Int, server: Proc?, comp: Proc?) {
+        val sb = StringBuilder()
+        sb.append("=== game quiet for ").append(sec).append(" s, at t=")
+            .append((SystemClock.elapsedRealtime() - startMs) / 1000).append(" s\n")
+        dumpProc(sb, "game", gamePid)
+        if (server != null) dumpProc(sb, "server", server.pid)
+        if (comp != null) dumpProc(sb, "gamescope", comp.pid)
+        for (name in listOf("cpu", "io", "memory")) {
+            val text = readText(File("/proc/pressure/$name"))?.replace('\n', ' ') ?: "no access"
+            sb.append("pressure ").append(name).append(": ").append(text).append('\n')
+        }
+        try { stallFile.appendText(sb.toString()) } catch (e: Exception) {}
+    }
+
+    // For every thread: name, state (R running, S sleeping, D waiting for disk, T stopped),
+    // and where in the kernel it sleeps (wchan) if the phone lets us read it.
+    private fun dumpProc(sb: StringBuilder, label: String, pid: Int) {
+        sb.append("-- ").append(label).append(" pid ").append(pid).append('\n')
+        val status = readText(File("/proc/$pid/status"))
+        status?.lineSequence()
+            ?.filter { it.startsWith("State:") || it.startsWith("VmRSS:") || it.startsWith("Threads:") }
+            ?.forEach { sb.append(it).append('\n') }
+        val tids = File("/proc/$pid/task").list() ?: return
+        for (t in tids.sortedBy { it.toIntOrNull() ?: 0 }) {
+            val base = "/proc/$pid/task/$t/"
+            val stat = readText(File(base + "stat")) ?: continue
+            val close = stat.lastIndexOf(')')
+            if (close < 0) continue
+            val state = stat.getOrNull(close + 2) ?: '?'
+            val name = readText(File(base + "comm"))?.trim().orEmpty()
+            val wchan = readText(File(base + "wchan"))?.trim().orEmpty()
+            val sys = readText(File(base + "syscall"))?.trim()?.substringBefore(' ').orEmpty()
+            sb.append(t).append(' ').append(name).append(' ').append(state)
+                .append(" wchan=").append(wchan).append(" syscall=").append(sys).append('\n')
+        }
     }
 
     // The 4 busiest threads of a process as "name:pct;name:pct". Thread names are the ones the
