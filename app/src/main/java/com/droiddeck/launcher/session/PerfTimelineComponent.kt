@@ -3,14 +3,18 @@ package com.droiddeck.launcher.session
 import android.os.SystemClock
 import android.util.Log
 import com.droiddeck.launcher.core.SessionPart
+import com.droiddeck.launcher.hud.HudFrames
+import com.droiddeck.launcher.runtime.LinuxRuntime
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
 
 /**
- * Once a second writes one line to perf-timeline.csv in the session folder: what the game and the
- * session's programs spent the CPU on, CPU and GPU clocks, free memory. Only reads small files from
- * /proc and /sys, so it costs almost nothing. A source that cannot be read leaves its column empty.
+ * Once a second writes one line to perf-timeline.csv in the session folder: the game's frames that
+ * second (fps, frame times as gamescope sees them), what the game, the Vulkan bridge server and
+ * gamescope spent the CPU on (by thread name), CPU and GPU clocks, free memory. Only reads small
+ * files from /proc and /sys, so it costs almost nothing. A source that cannot be read leaves its
+ * column empty.
  *
  * "pct" is a share of ONE core: 100 = one core fully busy, 250 = two and a half cores.
  */
@@ -24,6 +28,10 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
     private var startMs = 0L
     private var lines = 0
     private var ownLast = -1L
+    private var frameHandle = 0L
+    private var nextOpenMs = 0L
+    private val frameTimes = LongArray(HudFrames.CAPACITY)
+    private val frameStamps = LongArray(HudFrames.CAPACITY)
 
     override fun start() {
         running = true
@@ -32,7 +40,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
                 file.parentFile?.mkdirs()
                 writer = BufferedWriter(FileWriter(file, true))
                 writer?.write("# perf-timeline: one line per second; pct = share of one core (100 = one core busy)\n")
-                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10,logger_cpu_pct\n")
+                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10,logger_cpu_pct,fps,ft_p50_ms,ft_max_ms,server_threads,gamescope_threads\n")
                 writer?.flush()
                 true
             } catch (e: Exception) {
@@ -50,6 +58,10 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
                 }
                 try { writer?.close() } catch (e: Exception) {}
                 writer = null
+                if (frameHandle != 0L) {
+                    try { HudFrames.nativeClose(frameHandle) } catch (e: Throwable) {}
+                    frameHandle = 0L
+                }
             }
         }, "perf-timeline").apply { isDaemon = true; start() }
     }
@@ -66,7 +78,8 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val now = SystemClock.elapsedRealtime()
         val dtSec = ((now - lastMs).coerceAtLeast(1L)) / 1000.0
         lastMs = now
-                val own = cpuTicks(File("/proc/self/task/" + android.os.Process.myTid() + "/stat"))
+
+        val own = cpuTicks(File("/proc/self/task/" + android.os.Process.myTid() + "/stat"))
         val ownPct = if (own != null && ownLast >= 0 && !first) pct(own - ownLast, dtSec).toString() else ""
         if (own != null) ownLast = own
 
@@ -85,30 +98,21 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         }
         lastProc.keys.retainAll(seen)
 
+        val seenTasks = HashSet<Int>()
         val game = procs.filter { it.name.endsWith(".exe") && it.name !in SKIP }.maxByOrNull { it.delta }
-        var threads = ""
-        if (game != null) {
-            val tasks = ArrayList<Pair<Int, Long>>()
-            val tids = File("/proc/${game.pid}/task").list() ?: emptyArray()
-            val seenTasks = HashSet<Int>()
-            for (t in tids) {
-                val tid = t.toIntOrNull() ?: continue
-                val ticks = cpuTicks(File("/proc/${game.pid}/task/$tid/stat")) ?: continue
-                seenTasks.add(tid)
-                val before = lastTask.put(tid, ticks) ?: continue
-                tasks.add(tid to (ticks - before).coerceAtLeast(0L))
-            }
-            lastTask.keys.retainAll(seenTasks)
-            threads = tasks.sortedByDescending { it.second }.take(4).joinToString(";") { (tid, d) ->
-                val n = readText(File("/proc/${game.pid}/task/$tid/comm"))?.trim().orEmpty().replace(',', '_').replace(';', '_')
-                "$n:${pct(d, dtSec)}"
-            }
-        }
+        val server = procs.filter { it.name.startsWith("libvkbridge") }.maxByOrNull { it.delta }
+        val comp = procs.filter { it.name.startsWith("gamescope") }.maxByOrNull { it.delta }
+        val threads = if (game != null) threadsOf(game.pid, dtSec, seenTasks) else ""
+        val serverThreads = if (server != null) threadsOf(server.pid, dtSec, seenTasks) else ""
+        val compThreads = if (comp != null) threadsOf(comp.pid, dtSec, seenTasks) else ""
+        lastTask.keys.retainAll(seenTasks)
+
         val top = procs.sortedByDescending { it.delta }.take(4).filter { it.delta > 0 }
             .joinToString(";") { "${it.name.replace(',', '_').replace(';', '_')}:${pct(it.delta, dtSec)}" }
 
         val gpuBusy = readText(File("/sys/kernel/gpu/gpu_busy"))?.trim()?.filter { it.isDigit() }.orEmpty()
         val gpuMhz = readText(File("/sys/kernel/gpu/gpu_clock"))?.trim()?.filter { it.isDigit() }.orEmpty()
+        val frames = pollFrames(now)
         val line = listOf(
             "%.0f".format((now - startMs) / 1000.0),
             game?.name.orEmpty(),
@@ -121,11 +125,57 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
             gpuMhz,
             memAvailableMb(),
             psiSome10(),
-                        ownPct,
+            ownPct,
+            frames,
+            serverThreads,
+            compThreads,
         ).joinToString(",")
         writer?.write(line + "\n")
         writer?.flush()
         lines++
+    }
+
+    // The 4 busiest threads of a process as "name:pct;name:pct". Thread names are the ones the
+    // program gave them (dxvk-cs, dxvk-queue, vkb-present ...), so a stage that is a whole core
+    // busy stands out.
+    private fun threadsOf(pid: Int, dtSec: Double, seenTasks: HashSet<Int>): String {
+        val tasks = ArrayList<Pair<Int, Long>>()
+        val tids = File("/proc/$pid/task").list() ?: return ""
+        for (t in tids) {
+            val tid = t.toIntOrNull() ?: continue
+            val ticks = cpuTicks(File("/proc/$pid/task/$tid/stat")) ?: continue
+            seenTasks.add(tid)
+            val before = lastTask.put(tid, ticks) ?: continue
+            tasks.add(tid to (ticks - before).coerceAtLeast(0L))
+        }
+        return tasks.sortedByDescending { it.second }.take(4).filter { it.second > 0 }.joinToString(";") { (tid, d) ->
+            val n = readText(File("/proc/$pid/task/$tid/comm"))?.trim().orEmpty().replace(',', '_').replace(';', '_')
+            "$n:${pct(d, dtSec)}"
+        }
+    }
+
+    // Frames gamescope took from the game since the last second: "fps,p50 ms,max ms" (3 columns).
+    private fun pollFrames(nowMs: Long): String {
+        if (frameHandle == 0L) {
+            if (nowMs < nextOpenMs) return ",,"
+            nextOpenMs = nowMs + 3000L
+            val path = try { File(LinuxRuntime.rootDir(app()), HudFrames.PATH).path } catch (e: Throwable) { null }
+            frameHandle = if (path == null) 0L else try { HudFrames.nativeOpen(path) } catch (e: Throwable) { 0L }
+            if (frameHandle == 0L) return ",,"
+            try { HudFrames.nativePoll(frameHandle, frameTimes, frameStamps) } catch (e: Throwable) {}
+            return ",,"
+        }
+        val n = try { HudFrames.nativePoll(frameHandle, frameTimes, frameStamps) } catch (e: Throwable) { -1 }
+        if (n < 0) {
+            try { HudFrames.nativeClose(frameHandle) } catch (e: Throwable) {}
+            frameHandle = 0L
+            return ",,"
+        }
+        if (n == 0) return "0,,"
+        val sorted = frameTimes.copyOfRange(0, n).also { it.sort() }
+        val p50 = sorted[n / 2] / 1_000_000.0
+        val max = sorted[n - 1] / 1_000_000.0
+        return "$n,${"%.1f".format(p50)},${"%.1f".format(max)}"
     }
 
     private fun pct(deltaTicks: Long, dtSec: Double): Long = Math.round(deltaTicks / dtSec)
