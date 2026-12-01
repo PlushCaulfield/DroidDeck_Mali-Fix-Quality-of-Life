@@ -36,6 +36,9 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
     private var busyBefore = false
     private var quietSec = 0
     private val stallFile = File(file.parentFile, "stall.txt")
+    private var ioPid = 0
+    private var lastRchar = -1L
+    private var lastReadBytes = -1L
 
     override fun start() {
         running = true
@@ -44,7 +47,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
                 file.parentFile?.mkdirs()
                 writer = BufferedWriter(FileWriter(file, true))
                 writer?.write("# perf-timeline: one line per second; pct = share of one core (100 = one core busy)\n")
-                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10,logger_cpu_pct,fps,ft_p50_ms,ft_max_ms,server_threads,gamescope_threads\n")
+                writer?.write("# t_s,game,game_cpu_pct,game_top_threads,top_processes,little_mhz,big_mhz,gpu_busy,gpu_mhz,mem_avail_mb,mem_psi_some10,logger_cpu_pct,fps,ft_p50_ms,ft_max_ms,server_threads,gamescope_threads,game_rchar_mb_s,game_read_mb_s\n")
                 writer?.flush()
                 true
             } catch (e: Exception) {
@@ -110,7 +113,8 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val serverThreads = if (server != null) threadsOf(server.pid, dtSec, seenTasks) else ""
         val compThreads = if (comp != null) threadsOf(comp.pid, dtSec, seenTasks) else ""
         lastTask.keys.retainAll(seenTasks)
-                watchStall(game, server, comp, dtSec)
+        watchStall(game, server, comp, dtSec)
+        val io = ioColumns(game, dtSec)
 
         val top = procs.sortedByDescending { it.delta }.take(4).filter { it.delta > 0 }
             .joinToString(";") { "${it.name.replace(',', '_').replace(';', '_')}:${pct(it.delta, dtSec)}" }
@@ -134,12 +138,34 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
             frames,
             serverThreads,
             compThreads,
+            io,
         ).joinToString(",")
         writer?.write(line + "\n")
         writer?.flush()
         lines++
     }
-        // Watches for the game going quiet: it was busy (50% of a core or more), then stays under 15%
+
+    // MB per second the game process reads: rchar = everything it asked the kernel to read (also
+    // from the file cache), read = what really came from the storage.
+    private fun ioColumns(game: Proc?, dtSec: Double): String {
+        if (game == null) return ","
+        val text = readText(File("/proc/${game.pid}/io")) ?: return ","
+        var rchar = -1L
+        var readB = -1L
+        for (l in text.lineSequence()) {
+            if (l.startsWith("rchar:")) rchar = l.filter { it.isDigit() }.toLongOrNull() ?: -1L
+            if (l.startsWith("read_bytes:")) readB = l.filter { it.isDigit() }.toLongOrNull() ?: -1L
+        }
+        val same = ioPid == game.pid && lastRchar >= 0 && lastReadBytes >= 0
+        val a = if (same && rchar >= 0) "%.1f".format((rchar - lastRchar).coerceAtLeast(0L) / 1048576.0 / dtSec) else ""
+        val b = if (same && readB >= 0) "%.1f".format((readB - lastReadBytes).coerceAtLeast(0L) / 1048576.0 / dtSec) else ""
+        ioPid = game.pid
+        lastRchar = rchar
+        lastReadBytes = readB
+        return "$a,$b"
+    }
+
+    // Watches for the game going quiet: it was busy (50% of a core or more), then stays under 15%
     // for 3 seconds. Then writes what every thread of the game, the bridge server and gamescope is
     // doing into stall.txt (again after 10 s and 30 s, to see if anything changes).
     private fun watchStall(game: Proc?, server: Proc?, comp: Proc?, dtSec: Double) {
@@ -179,7 +205,8 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
     }
 
     // For every thread: name, state (R running, S sleeping, D waiting for disk, T stopped),
-    // and where in the kernel it sleeps (wchan) if the phone lets us read it.
+    // where in the kernel it sleeps (wchan) and the full syscall line (the futex address it waits
+    // on shows which threads wait for the same thing).
     private fun dumpProc(sb: StringBuilder, label: String, pid: Int) {
         sb.append("-- ").append(label).append(" pid ").append(pid).append('\n')
         val status = readText(File("/proc/$pid/status"))
@@ -195,7 +222,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
             val state = stat.getOrNull(close + 2) ?: '?'
             val name = readText(File(base + "comm"))?.trim().orEmpty()
             val wchan = readText(File(base + "wchan"))?.trim().orEmpty()
-            val sys = readText(File(base + "syscall"))?.trim()?.substringBefore(' ').orEmpty()
+            val sys = readText(File(base + "syscall"))?.trim().orEmpty()
             sb.append(t).append(' ').append(name).append(' ').append(state)
                 .append(" wchan=").append(wchan).append(" syscall=").append(sys).append('\n')
         }
