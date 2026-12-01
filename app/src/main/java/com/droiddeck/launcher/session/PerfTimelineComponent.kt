@@ -123,7 +123,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val gpuMhz = readText(File("/sys/kernel/gpu/gpu_clock"))?.trim()?.filter { it.isDigit() }.orEmpty()
         val frames = pollFrames(now)
         val line = listOf(
-            "%.0f".format((now - startMs) / 1000.0),
+            "%.0f".format(java.util.Locale.US, (now - startMs) / 1000.0),
             game?.name.orEmpty(),
             game?.let { pct(it.delta, dtSec).toString() }.orEmpty(),
             threads,
@@ -157,8 +157,8 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
             if (l.startsWith("read_bytes:")) readB = l.filter { it.isDigit() }.toLongOrNull() ?: -1L
         }
         val same = ioPid == game.pid && lastRchar >= 0 && lastReadBytes >= 0
-        val a = if (same && rchar >= 0) "%.1f".format((rchar - lastRchar).coerceAtLeast(0L) / 1048576.0 / dtSec) else ""
-        val b = if (same && readB >= 0) "%.1f".format((readB - lastReadBytes).coerceAtLeast(0L) / 1048576.0 / dtSec) else ""
+        val a = if (same && rchar >= 0) "%.1f".format(java.util.Locale.US, (rchar - lastRchar).coerceAtLeast(0L) / 1048576.0 / dtSec) else ""
+        val b = if (same && readB >= 0) "%.1f".format(java.util.Locale.US, (readB - lastReadBytes).coerceAtLeast(0L) / 1048576.0 / dtSec) else ""
         ioPid = game.pid
         lastRchar = rchar
         lastReadBytes = readB
@@ -194,6 +194,9 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val sb = StringBuilder()
         sb.append("=== game quiet for ").append(sec).append(" s, at t=")
             .append((SystemClock.elapsedRealtime() - startMs) / 1000).append(" s\n")
+        sb.append("exit info: ").append(exitInfo(gamePid)).append('\n')
+        sb.append("oom_score_adj: ").append(readText(File("/proc/$gamePid/oom_score_adj"))?.trim() ?: "no access")
+            .append(", oom_score: ").append(readText(File("/proc/$gamePid/oom_score"))?.trim() ?: "no access").append('\n')
         dumpProc(sb, "game", gamePid)
         if (server != null) dumpProc(sb, "server", server.pid)
         if (comp != null) dumpProc(sb, "gamescope", comp.pid)
@@ -204,6 +207,19 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         try { stallFile.appendText(sb.toString()) } catch (e: Exception) {}
     }
 
+    // How the process ended, from field 52 of /proc/<pid>/stat: signal 9 = killed from outside,
+    // 11 = crashed (segfault), 6 = abort, code = the number the program quit with.
+    private fun exitInfo(pid: Int): String {
+        val stat = readText(File("/proc/$pid/stat")) ?: return "no /proc/$pid/stat"
+        val close = stat.lastIndexOf(')')
+        if (close < 0) return "bad stat"
+        val parts = stat.substring(close + 2).trim().split(' ')
+        val state = parts.getOrNull(0) ?: "?"
+        val ec = parts.getOrNull(49)?.toLongOrNull()
+        val dec = if (ec == null) "n/a" else "raw=$ec signal=${ec and 0x7f} code=${(ec shr 8) and 0xff}"
+        return "state=$state exit_code: $dec"
+    }
+
     // For every thread: name, state (R running, S sleeping, D waiting for disk, T stopped),
     // where in the kernel it sleeps (wchan) and the full syscall line (the futex address it waits
     // on shows which threads wait for the same thing).
@@ -211,7 +227,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         sb.append("-- ").append(label).append(" pid ").append(pid).append('\n')
         val status = readText(File("/proc/$pid/status"))
         status?.lineSequence()
-            ?.filter { it.startsWith("State:") || it.startsWith("VmRSS:") || it.startsWith("Threads:") }
+            ?.filter { it.startsWith("State:") || it.startsWith("VmRSS:") || it.startsWith("Threads:") || it.startsWith("PPid:") || it.startsWith("SigPnd:") || it.startsWith("ShdPnd:") }
             ?.forEach { sb.append(it).append('\n') }
         val tids = File("/proc/$pid/task").list() ?: return
         for (t in tids.sortedBy { it.toIntOrNull() ?: 0 }) {
@@ -268,7 +284,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         val sorted = frameTimes.copyOfRange(0, n).also { it.sort() }
         val p50 = sorted[n / 2] / 1_000_000.0
         val max = sorted[n - 1] / 1_000_000.0
-        return "$n,${"%.1f".format(p50)},${"%.1f".format(max)}"
+        return "$n,${"%.1f".format(java.util.Locale.US, p50)},${"%.1f".format(java.util.Locale.US, max)}"
     }
 
     private fun pct(deltaTicks: Long, dtSec: Double): Long = Math.round(deltaTicks / dtSec)
