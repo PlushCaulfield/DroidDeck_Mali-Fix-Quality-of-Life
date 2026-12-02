@@ -69,12 +69,38 @@ object SessionLogShare {
         return zip
     }
 
+        private const val BIG_LOG_BYTES = 64L * 1024 * 1024
+
     private fun addEntry(z: ZipOutputStream, name: String, f: File) {
         z.putNextEntry(ZipEntry(name))
         val w = z.bufferedWriter()
-        LogRedactor.scrubForShare(f, w)
+        val src = if (f.length() > BIG_LOG_BYTES) tailOf(f) else f
+        try {
+            LogRedactor.scrubForShare(src, w)
+        } finally {
+            if (src != f) src.delete()
+        }
         w.flush()
         z.closeEntry()
+    }
+
+    // Debug logs of the game can be gigabytes; cleaning them line by line takes hours.
+    // Keep only the last part, the end is where the crash is.
+    private fun tailOf(f: File): File {
+        val tmp = File.createTempFile("logtail", ".log")
+        java.io.RandomAccessFile(f, "r").use { raf ->
+            raf.seek(f.length() - BIG_LOG_BYTES)
+            raf.readLine()
+            tmp.outputStream().buffered().use { o ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    val n = raf.read(buf)
+                    if (n < 0) break
+                    o.write(buf, 0, n)
+                }
+            }
+        }
+        return tmp
     }
 
     private fun liveSteamLogs(context: Context, folder: File): List<File> {
