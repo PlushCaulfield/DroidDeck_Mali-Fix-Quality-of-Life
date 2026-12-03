@@ -51,32 +51,48 @@ object SessionLogShare {
         val stores = recent(File(logs, STORES_DIR))
         val tools = recent(File(logs, SessionPaths.TOOLS_DIR))
         val battleNet = battleNetLogs(context)
-        val total = (files + live + stores + tools + battleNet.map { it.second }).sumOf { it.length() }.coerceAtLeast(1L)
-        var done = 0L
+        val total = (files + live + stores + tools + battleNet.map { it.second }).sumOf { weight(it) }.coerceAtLeast(1L)
+        var base = 0L
         var shown = -1
-        fun advance(f: File) {
-            done += f.length()
-            val percent = (done * 100 / total).toInt()
+        fun report(extra: Long) {
+            val percent = ((base + extra) * 100 / total).toInt().coerceIn(0, 100)
             if (percent != shown) { shown = percent; onProgress?.invoke(percent / 100f) }
         }
+        fun pack(z: ZipOutputStream, name: String, f: File) {
+            var seen = 0L
+            addEntry(z, name, f) { n -> seen += n; report(minOf(seen, weight(f))) }
+            base += weight(f)
+            report(0L)
+        }
         ZipOutputStream(zip.outputStream().buffered()).use { z ->
-            files.forEach { f -> addEntry(z, folder.name + "/" + f.relativeTo(folder).invariantSeparatorsPath, f); advance(f) }
-            live.forEach { f -> addEntry(z, folder.name + "/steam/" + f.name, f); advance(f) }
-            stores.forEach { f -> addEntry(z, "$STORES_DIR/" + f.name, f); advance(f) }
-            tools.forEach { f -> addEntry(z, SessionPaths.TOOLS_DIR + "/" + f.name, f); advance(f) }
-            battleNet.forEach { (name, f) -> addEntry(z, "$BATTLENET_DIR/$name", f); advance(f) }
+            files.forEach { f -> pack(z, folder.name + "/" + f.relativeTo(folder).invariantSeparatorsPath, f) }
+            live.forEach { f -> pack(z, folder.name + "/steam/" + f.name, f) }
+            stores.forEach { f -> pack(z, "$STORES_DIR/" + f.name, f) }
+            tools.forEach { f -> pack(z, SessionPaths.TOOLS_DIR + "/" + f.name, f) }
+            battleNet.forEach { (name, f) -> pack(z, "$BATTLENET_DIR/$name", f) }
         }
         return zip
     }
 
-        private const val BIG_LOG_BYTES = 64L * 1024 * 1024
+    // A big log is packed only from its last part: debug logs of the game can be gigabytes, and
+    // cleaning them line by line takes hours. The end is where the crash is.
+    private const val BIG_LOG_BYTES = 8L * 1024 * 1024
 
-    private fun addEntry(z: ZipOutputStream, name: String, f: File) {
+    private fun weight(f: File): Long = minOf(f.length(), BIG_LOG_BYTES)
+
+    // Counts what was written, so the percent moves while one big file is being cleaned.
+    private class CountingWriter(private val inner: java.io.Writer, private val onChars: (Int) -> Unit) : java.io.Writer() {
+        override fun write(cbuf: CharArray, off: Int, len: Int) { inner.write(cbuf, off, len); onChars(len) }
+        override fun flush() { inner.flush() }
+        override fun close() { inner.close() }
+    }
+
+    private fun addEntry(z: ZipOutputStream, name: String, f: File, onChars: (Int) -> Unit) {
         z.putNextEntry(ZipEntry(name))
         val w = z.bufferedWriter()
         val src = if (f.length() > BIG_LOG_BYTES) tailOf(f) else f
         try {
-            LogRedactor.scrubForShare(src, w)
+            LogRedactor.scrubForShare(src, CountingWriter(w, onChars))
         } finally {
             if (src != f) src.delete()
         }
@@ -84,19 +100,25 @@ object SessionLogShare {
         z.closeEntry()
     }
 
-    // Debug logs of the game can be gigabytes; cleaning them line by line takes hours.
-    // Keep only the last part, the end is where the crash is.
+    // The last BIG_LOG_BYTES of the file, starting from a whole line.
     private fun tailOf(f: File): File {
         val tmp = File.createTempFile("logtail", ".log")
         java.io.RandomAccessFile(f, "r").use { raf ->
             raf.seek(f.length() - BIG_LOG_BYTES)
-            raf.readLine()
             tmp.outputStream().buffered().use { o ->
                 val buf = ByteArray(65536)
+                var first = true
                 while (true) {
                     val n = raf.read(buf)
                     if (n < 0) break
-                    o.write(buf, 0, n)
+                    var from = 0
+                    if (first) {
+                        first = false
+                        var i = 0
+                        while (i < n && buf[i] != '\n'.code.toByte()) i++
+                        from = if (i < n) i + 1 else n
+                    }
+                    if (from < n) o.write(buf, from, n - from)
                 }
             }
         }
