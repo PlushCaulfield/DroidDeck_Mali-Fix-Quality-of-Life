@@ -115,7 +115,6 @@ class TouchpadGestures(
                     listener.onButton(PointerGestures.BTN_LEFT, true, x, y)
                 } else {
                 if (holdToDrag) handler.postDelayed(longPress, TouchTiming.HOLD_MS)
-                    handler.postDelayed(longPress, TouchTiming.HOLD_MS)
                 }
                 return true
             }
