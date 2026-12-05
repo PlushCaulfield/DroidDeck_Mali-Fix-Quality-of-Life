@@ -106,7 +106,7 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         lastProc.keys.retainAll(seen)
 
         val seenTasks = HashSet<Int>()
-        val game = procs.filter { it.name.endsWith(".exe") && it.name !in SKIP }.maxByOrNull { it.delta }
+        val game = procs.filter { it.name !in SKIP && (it.name.endsWith(".exe") || (it.delta > 0 && cmdHasExe(it.pid))) }.maxByOrNull { it.delta }
         val server = procs.filter { it.name.startsWith("libvkbridge") }.maxByOrNull { it.delta }
         val comp = procs.filter { it.name.startsWith("gamescope") }.maxByOrNull { it.delta }
         val threads = if (game != null) threadsOf(game.pid, dtSec, seenTasks) else ""
@@ -319,10 +319,14 @@ class PerfTimelineComponent(private val file: File) : SessionPart() {
         private val SKIP = setOf(
             "explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe",
             "rpcss.exe", "conhost.exe", "steam.exe", "steamwebhelper.exe", "wineboot.exe",
-            "start.exe", "tabtip.exe", "gldriverquery.exe", "crashhandler.exe",
+            "start.exe", "tabtip.exe", "gldriverquery.exe", "crashhandler.exe", "rundll32.exe", "lsass.exe", "iexplore.exe",
         )
 
         private fun readText(f: File): String? = try { f.readText() } catch (e: Exception) { null }
+        private fun cmdHasExe(pid: Int): Boolean {
+    val c = readText(File("/proc/$pid/cmdline")) ?: return false
+    return c.contains(".exe", ignoreCase = true) && !c.contains("steam.exe", ignoreCase = true) && !c.contains("steamwebhelper", ignoreCase = true)
+        }
 
         // utime + stime (fields 14 and 15 of /proc/<pid>/stat, counted after the closing ')' of the name).
         private fun cpuTicks(f: File): Long? {
