@@ -1279,6 +1279,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             onSteamButton = { on -> updateControllerPrefs { ControllerPrefs.setSteamButton(this@SessionActivity, on) } },
             onQamButton = { on -> updateControllerPrefs { ControllerPrefs.setQamButton(this@SessionActivity, on) } },
             onKeyboardButton = { on -> updateControllerPrefs { ControllerPrefs.setKeyboardButton(this@SessionActivity, on) } },
+            onAutoHide = { on -> updateControllerPrefs { ControllerPrefs.setAutoHide(this@SessionActivity, on) }; pokeControls() },
             onSteamMenu = if (SessionState.mode == SessionService.MODE_STEAM) ({ sendSteamGuide() }) else null,
             onQam = if (SessionState.mode == SessionService.MODE_STEAM) ({ triggerSteamQam() }) else null,
             onAchievements = achievementsInFront?.let { { drawerOpen = false; achievementsOpen = true } },
@@ -1575,6 +1576,42 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         change()
         controllerSettings = ControllerPrefs.read(this)
         onScreenControls?.reload()
+    }
+        // ---- Автоскрытие экранных элементов управления ----
+    private var controlsFaded = false
+    private var fingersDown = false
+    private val controlsHideMs = 5000L
+    private val controlsFade = Runnable { fadeControls() }
+
+    private fun controlViews(): List<View> = listOfNotNull(onScreenControls, steamTouchControls, screenKeys)
+
+    private fun fadeControls() {
+        if (controllerSettings?.autoHide == false) return
+        if (fingersDown || screenKeyEdit != null || screenKeys?.isEditing == true) {
+            uiHandler.postDelayed(controlsFade, controlsHideMs)
+            return
+        }
+        controlsFaded = true
+        for (v in controlViews()) v.animate().alpha(0f).setDuration(250).start()
+    }
+
+    private fun pokeControls() {
+        uiHandler.removeCallbacks(controlsFade)
+        if (controlsFaded) {
+            controlsFaded = false
+            for (v in controlViews()) v.animate().alpha(1f).setDuration(120).start()
+        }
+        if (controllerSettings?.autoHide != false && !isFinishing) uiHandler.postDelayed(controlsFade, controlsHideMs)
+    }
+
+    private fun noteControlsTouch(event: MotionEvent) {
+        if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> fingersDown = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingersDown = false
+            MotionEvent.ACTION_MOVE -> return
+        }
+        pokeControls()
     }
 
     private fun routeBackAction() {
@@ -2748,6 +2785,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (pipUi) return true
         notePress(event)
+        noteControlsTouch(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
             drawerControllerActive = false
             gestureTouchStreamGate.reset()
@@ -4158,6 +4196,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onResume() {
+        pokeControls()
         super.onResume()
         if (refreshActivityDisplayId() && started) {
             SessionService.setActivityDisplay(this, sessionActivityDisplayId)
@@ -4202,6 +4241,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
+        uiHandler.removeCallbacks(controlsFade)
         com.droiddeck.launcher.input.HomeButtonShortcuts.detach(this)
         if (runtimeRemovalBlocked) { super.onPause(); return }
         physicalShortcuts.clear()
