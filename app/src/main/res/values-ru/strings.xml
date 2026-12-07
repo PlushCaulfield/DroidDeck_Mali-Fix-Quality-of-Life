@@ -1123,6 +1123,8 @@
     <string name="ctrl_steam_button">Кнопка Steam</string>
     <string name="ctrl_qam_button">Кнопка QAM</string>
     <string name="ctrl_keyboard_button">Кнопка клавиатуры</string>
+    <string name="ctrl_autohide">Автоскрытие управления</string>
+    <string name="ctrl_autohide_hint">Прячет экранные кнопки после 5 секунд без касаний. Любое касание возвращает их.</string>
     <string name="ctrl_select_steam">Нажмите Select, чтобы открыть меню Steam</string>
     <string name="ctrl_select_steam_hint">Вместо View/Select.</string>
     <string name="ctrl_joycon_vr">Joy-Con как VR-контроллеры</string>
