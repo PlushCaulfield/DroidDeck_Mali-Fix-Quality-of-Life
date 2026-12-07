@@ -273,6 +273,7 @@ class DrawerActions(
     val onSteamButton: (Boolean) -> Unit = {},
     val onQamButton: (Boolean) -> Unit = {},
     val onKeyboardButton: (Boolean) -> Unit = {},
+    val onAutoHide: (Boolean) -> Unit = {},
     val onSuspendPolicy: (String) -> Unit,
     val onSteamDownloadsInBackground: (Boolean) -> Unit = {},
     val onBackActionsInverted: (Boolean) -> Unit,
@@ -645,6 +646,8 @@ internal fun SessionDrawer(open: Boolean, requestedPage: SessionDrawerPage, cont
                                         }
                                         ToggleRow(host, "keyboard-button", stringResource(R.string.ctrl_keyboard_button), null, c.keyboardButton,
                                             chipModifier = focus.track(page, "keyboard-button"), onChange = a.onKeyboardButton)
+                                        ToggleRow(host, "autohide-controls", stringResource(R.string.ctrl_autohide), null, c.autoHide,
+                                            chipModifier = focus.track(page, "autohide-controls"), onChange = a.onAutoHide)
                                     }
                                 }
                                 if (a.steam) ToggleRow(host, "back-hold", stringResource(R.string.back_hold),
