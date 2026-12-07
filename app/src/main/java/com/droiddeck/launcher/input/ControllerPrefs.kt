@@ -46,6 +46,7 @@ object ControllerPrefs {
         val steamButton: Boolean,
         val qamButton: Boolean,
         val keyboardButton: Boolean,
+        val autoHide: Boolean,
         val selectSteam: Boolean,
         val joyConVr: Boolean,
         val snap: Boolean,
@@ -67,6 +68,7 @@ object ControllerPrefs {
             steamButton = p.getBoolean("steamButton", true),
             qamButton = p.getBoolean("qamButton", true),
             keyboardButton = p.getBoolean("keyboardButton", true),
+            autoHide = p.getBoolean("autoHide", true),
             selectSteam = p.getBoolean("selectSteam", false),
             joyConVr = joyConVr(context),
             snap = p.getBoolean("snap", true),
@@ -123,6 +125,10 @@ object ControllerPrefs {
 
     fun setKeyboardButton(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("keyboardButton", on).apply()
+    }
+
+    fun setAutoHide(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("autoHide", on).apply()
     }
 
     fun setSelectSteam(context: Context, on: Boolean) {
