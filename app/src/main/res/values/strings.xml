@@ -1183,6 +1183,8 @@
     <string name="ctrl_steam_button">Steam button</string>
     <string name="ctrl_qam_button">QAM button</string>
     <string name="ctrl_keyboard_button">Keyboard button</string>
+    <string name="ctrl_autohide">Auto-hide controls</string>
+    <string name="ctrl_autohide_hint">Hides on-screen controls after 5 seconds without touches. Any touch brings them back.</string>
     <string name="ctrl_select_steam">Press Select to open the Steam menu</string>
     <string name="ctrl_select_steam_hint">Instead of View/Select.</string>
     <string name="ctrl_joycon_vr">Joy-Cons as VR controllers</string>
