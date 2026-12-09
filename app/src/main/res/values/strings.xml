@@ -3616,11 +3616,6 @@
     <string name="stores_xbox_manage">Manage content</string>
     <string name="stores_xbox_close_first">Close this Xbox game before updating it.</string>
     <string name="stores_xbox_content_title">Xbox content</string>
-    <string name="setup_steam_ui">Интерфейс Steam</string>
-    <string name="setup_steam_ui_gpu">Интерфейс Steam: GPU</string>
-    <string name="setup_steam_ui_cpu">Интерфейс Steam: CPU</string>
-    <string name="setup_steam_ui_gpu_detail">Окно Steam рисуется на видеокарте. Быстрее. Применяется при следующем запуске Steam.</string>
-    <string name="setup_steam_ui_cpu_detail">Окно Steam рисуется процессором. Экономит память для игр, но медленнее. Применяется при следующем запуске Steam.</string>
     <string name="stores_xbox_content_none">No licensed PC content packages are available for this game.</string>
     <string name="stores_xbox_content_update">%1$s · Update / verify</string>
     <string name="stores_xbox_content_install">%1$s · Install</string>
@@ -3684,6 +3679,8 @@
     <string name="setup_steam_ui_cpu">Steam interface: CPU</string>
     <string name="setup_steam_ui_gpu_detail">Steam\'s window is drawn on the GPU. Faster. Applies from the next Steam launch.</string>
     <string name="setup_steam_ui_cpu_detail">Steam\'s window is drawn by the CPU. Saves memory for games, but is slower. Applies from the next Steam launch.</string>
+    <string name="recommended_steam_ui_gpu">Recommended settings applied: Steam interface on the GPU</string>
+    <string name="recommended_steam_ui_cpu">Recommended settings applied: Steam interface on the CPU (saves memory on this device)</string>
     <string name="setup_bridge_dxvk">DXVK</string>
     <string name="setup_bridge_dxvk_auto">DXVK: automatic</string>
     <string name="setup_bridge_dxvk_proton">DXVK: Proton\'s own</string>
