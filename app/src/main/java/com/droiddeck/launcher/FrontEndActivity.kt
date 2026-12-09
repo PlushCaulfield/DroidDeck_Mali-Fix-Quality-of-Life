@@ -167,6 +167,7 @@ class FrontEndActivity : ComponentActivity() {
     private var zinkLazy by mutableStateOf(false)
     private var vkBridge by mutableStateOf(false)
     private var vkBridgeSafe by mutableStateOf(true)
+    private var steamUiCpu by mutableStateOf(false)
     private var bridgeProtonDxvk by mutableStateOf(false)
     private val adrenoGpu by lazy { com.droiddeck.launcher.core.DeviceSupport.adreno() }
     private var noXalia by mutableStateOf(true)
@@ -1082,7 +1083,7 @@ class FrontEndActivity : ComponentActivity() {
                 FrontEndScreen(
                     FrontEndState(
                         installed = installed, ready = ready, available = available?.version, removalPending = removalPending, runtimeActionsBlocked = runtimeChangesBlocked(),
-                        vkBridge = vkBridge, vkBridgeSafe = vkBridgeSafe, bridgeProtonDxvk = bridgeProtonDxvk, adreno = adrenoGpu,
+                        vkBridge = vkBridge, vkBridgeSafe = vkBridgeSafe, steamUiCpu = steamUiCpu, bridgeProtonDxvk = bridgeProtonDxvk, adreno = adrenoGpu,
                         shortcutPicker = shortcutPicker,
                         shortcutLibraryScanning = shortcutLibraryScanning,
                         gameSyncFolder = gameSyncFolder,
@@ -1236,6 +1237,7 @@ class FrontEndActivity : ComponentActivity() {
                             if (!on) com.droiddeck.launcher.session.ComponentsManager.settleAutoDxvk(this)
                         },
                         onVkBridgeSafe = { on -> SessionPrefs.setVkBridgeSafe(this, on); vkBridgeSafe = on },
+                        onSteamUiCpu = { on -> SessionPrefs.setSteamUiCpu(this, on); steamUiCpu = on },
                         onBridgeProtonDxvk = { on ->
                             SessionPrefs.setBridgeProtonDxvk(this, on); bridgeProtonDxvk = on
                             if (on) com.droiddeck.launcher.session.ComponentsManager.settleAutoDxvk(this)
@@ -2559,6 +2561,7 @@ class FrontEndActivity : ComponentActivity() {
         zinkLazy = SessionPrefs.zinkLazy(this)
         vkBridge = SessionPrefs.vkBridge(this)
         vkBridgeSafe = SessionPrefs.vkBridgeSafe(this)
+        steamUiCpu = SessionPrefs.steamUiCpu(this)
         bridgeProtonDxvk = SessionPrefs.bridgeProtonDxvk(this)
         noXalia = SessionPrefs.noXalia(this)
         fastSync = SessionPrefs.fastSync(this)
@@ -2598,6 +2601,7 @@ class FrontEndActivity : ComponentActivity() {
         ready = LinuxRuntime.isInstalled(this)
         vkBridge = SessionPrefs.vkBridge(this)
         vkBridgeSafe = SessionPrefs.vkBridgeSafe(this)
+        steamUiCpu = SessionPrefs.steamUiCpu(this)
         bridgeProtonDxvk = SessionPrefs.bridgeProtonDxvk(this)
         removalPending = LinuxRuntimeInstaller.hasRemovalPending(this)
         ui.post { autoUpdateRuntime() }
