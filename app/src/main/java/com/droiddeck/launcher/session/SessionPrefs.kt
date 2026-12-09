@@ -771,6 +771,11 @@ object SessionPrefs {
 
     @JvmStatic
     fun vkBridgeMode(context: Context): String = if (vkBridgeSafe(context)) "safe" else "performance"
+    fun steamUiCpu(context: Context): Boolean = prefs(context).getBoolean("steamUiCpu", false)
+
+    fun setSteamUiCpu(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("steamUiCpu", on).apply()
+    }
 
     fun setZinkLazy(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("zinkLazy", on).apply()
