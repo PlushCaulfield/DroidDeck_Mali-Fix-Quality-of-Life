@@ -3616,6 +3616,13 @@
     <string name="setup_bridge_safe_off">Безопасный режим: выкл.</string>
     <string name="setup_bridge_safe_on_detail">Максимальная совместимость. Рекомендуется для нового устройства.</string>
     <string name="setup_bridge_safe_off_detail">Быстрее там, где этот GPU прошёл проверки.</string>
+    <string name="setup_steam_ui">Интерфейс Steam</string>
+    <string name="setup_steam_ui_gpu">Интерфейс Steam: GPU</string>
+    <string name="setup_steam_ui_cpu">Интерфейс Steam: CPU</string>
+    <string name="setup_steam_ui_gpu_detail">Окно Steam рисуется на видеокарте. Быстрее. Применяется при следующем запуске Steam.</string>
+    <string name="setup_steam_ui_cpu_detail">Окно Steam рисуется процессором. Экономит память для игр, но медленнее. Применяется при следующем запуске Steam.</string>
+    <string name="recommended_steam_ui_gpu">Выставлены рекомендуемые настройки: интерфейс Steam на GPU</string>
+    <string name="recommended_steam_ui_cpu">Выставлены рекомендуемые настройки: интерфейс Steam на CPU (экономит память на этом устройстве)</string>
     <string name="setup_bridge_dxvk">DXVK</string>
     <string name="setup_bridge_dxvk_auto">DXVK: автоматически</string>
     <string name="setup_bridge_dxvk_proton">DXVK: из Proton</string>
