@@ -1035,6 +1035,14 @@ class FrontEndActivity : ComponentActivity() {
         refreshPhantomStatus()
         if (!SessionState.running) com.droiddeck.launcher.core.BackgroundAppLimit.restoreAsync(this)
         theme = SessionPrefs.theme(this)
+                com.droiddeck.launcher.session.RecommendedSettings.applyOnce(this) { cpu ->
+            steamUiCpu = cpu
+            android.widget.Toast.makeText(
+                this,
+                if (cpu) R.string.recommended_steam_ui_cpu else R.string.recommended_steam_ui_gpu,
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+                }
         frameGenLabel = getString(R.string.frame_gen_off)
         appScale = com.droiddeck.launcher.core.AppUiPrefs.scale(this)
         val (cached, cachedX64) = com.droiddeck.launcher.frontend.LibraryCache.snapshot(this)
