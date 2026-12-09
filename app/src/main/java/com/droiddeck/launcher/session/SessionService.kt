@@ -887,6 +887,10 @@ class SessionService : Service() {
         guest.add("VKBRIDGE_SOCKET=" + socket.path)
         guest.add("VKBRIDGE_CLIENT_LOG=" + File(sessionDir, "vkbridge-client.log").path)
         guest.add("VKBRIDGE_MODE=" + SessionPrefs.vkBridgeMode(this))
+                if (SessionPrefs.steamUiCpu(this)) {
+            guest.add("BL_VKBRIDGE_CEF_GPU=0")
+            guest.add("BL_X64_CEF_GPU=0")
+                }
         LinuxRuntime.gpuStandIn(this)?.let { node ->
             guest.add("BL_DRM_STANDIN=$node")
             LinuxRuntime.deviceNumbers(node)?.let { guest.add("VKBRIDGE_DRM_RENDER=$it") }
