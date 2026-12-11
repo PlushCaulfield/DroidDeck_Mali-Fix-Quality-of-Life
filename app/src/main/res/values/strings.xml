@@ -2728,6 +2728,7 @@
     <string name="comp_device_tested">%1$s · tested</string>
     <string name="comp_device_untested">%1$s · untested</string>
     <string name="comp_device_unsupported">%1$s · unsupported</string>
+    <string name="comp_device_bridged">%1$s · via Mali bridge</string>
     <string name="gpu_auto_keeps">Keeps the recommended pair current</string>
     <string name="gpu_bar_auto">Auto · %1$s</string>
     <string name="gpu_separately">Runtime and display drivers separately</string>
