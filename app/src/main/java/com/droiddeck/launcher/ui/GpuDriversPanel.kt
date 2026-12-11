@@ -109,6 +109,7 @@ class GpuDriversState(
     val supportText: String = "",
     val supported: Boolean = true,
     val unsupported: Boolean = false,
+    val bridged: Boolean = false,
     val auto: Boolean = true,
     val pairs: List<PairRow> = emptyList(),
     val busy: String? = null,
