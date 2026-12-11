@@ -1515,9 +1515,10 @@ private fun ProgressBit(progress: Int) {
 private fun DeviceChip(s: GpuDriversState) {
     val colors = MaterialTheme.colorScheme
     val pal = LocalPalette.current
-    val tint = if (s.supported && !s.unsupported && !s.display.pending) pal.good else AttentionAmber
+    val tint = if ((s.supported || s.bridged) && !s.unsupported && !s.display.pending) pal.good else AttentionAmber
     val label = if (s.display.pending) stringResource(R.string.gpu_chip_restart, s.gpuName) else stringResource(
         when {
+            s.bridged -> R.string.comp_device_bridged            
             s.unsupported -> R.string.comp_device_unsupported
             s.supported -> R.string.comp_device_tested
             else -> R.string.comp_device_untested
