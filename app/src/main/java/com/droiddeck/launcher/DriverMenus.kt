@@ -66,7 +66,9 @@ internal class DriverMenus(private val activity: Activity, private val ui: Handl
 
     fun state() = GpuDriversState(
         gpuName = gpu.displayName(activity), gpuFamily = gpu.family.label(activity), soc = gpu.soc, supportText = gpu.supportText(activity, com.droiddeck.launcher.core.DeviceSupport.vkBridge(activity)),
-        supported = gpu.support == GpuInfo.Support.TESTED, unsupported = gpu.support == GpuInfo.Support.UNSUPPORTED,
+        supported = gpu.support == GpuInfo.Support.TESTED,
+        bridged = gpu.support == GpuInfo.Support.UNSUPPORTED && com.droiddeck.launcher.core.DeviceSupport.vkBridge(activity),
+        unsupported = gpu.support == GpuInfo.Support.UNSUPPORTED && !com.droiddeck.launcher.core.DeviceSupport.vkBridge(activity),
         auto = mode == SessionPrefs.GPU_DRIVERS_AUTO, pairs = pairRows, busy = pairBusy, percent = pairPercent,
         autoStatus = autoStatus, releaseStatus = releaseStatus.ifEmpty { activity.getString(R.string.drivers_not_checked) }, checking = releaseChecking,
         linuxRows = linuxRows, linuxSelected = linuxSelected, androidRows = androidRows, androidSelected = androidSelected,
