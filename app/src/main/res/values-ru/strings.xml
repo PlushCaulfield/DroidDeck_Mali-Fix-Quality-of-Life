@@ -2590,7 +2590,7 @@
     <string name="comp_device_tested">%1$s · проверено</string>
     <string name="comp_device_untested">%1$s · не проверено</string>
     <string name="comp_device_unsupported">%1$s · не поддерживается</string>
-    <string name="comp_device_bridged">%1$s · через мост Mali</string>
+    <string name="comp_device_bridged">%1$s · Через мост Mali</string>
     <string name="gpu_auto_keeps">Поддерживает рекомендуемую пару актуальной</string>
     <string name="gpu_bar_auto">Авто · %1$s</string>
     <string name="gpu_separately">Драйверы среды выполнения и дисплея по отдельности</string>
