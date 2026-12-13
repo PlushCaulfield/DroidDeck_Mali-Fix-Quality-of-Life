@@ -1250,6 +1250,12 @@ object SessionPrefs {
     fun setScreenEffects(context: Context, effects: ScreenEffects) {
         prefs(context).edit().putString("screenEffects", effects.encode().toString()).apply()
     }
+    fun gammaSteam(context: Context): Float? =
+        prefs(context).getFloat("gammaSteam", -1f).takeIf { it > 0f }
+
+    fun setGammaSteam(context: Context, gamma: Float) {
+        prefs(context).edit().putFloat("gammaSteam", gamma).apply()
+    }
 
     const val CARDBOARD_KEY = "cardboard"
 
