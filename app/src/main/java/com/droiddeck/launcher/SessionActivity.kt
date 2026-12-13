@@ -1235,8 +1235,17 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 SessionPrefs.setUpscaleSharpness(this@SessionActivity, pct); upscaleSharpness = pct
                 WaylandCompositor.nativeSetUpscaleSharpness(pct)
             },
-            onEffects = { e ->
-                SessionPrefs.setScreenEffects(this@SessionActivity, e); effects = e
+              onEffects = { e ->
+                if (steamUiFront) {
+                    SessionPrefs.setGammaSteam(this@SessionActivity, e.gamma)
+                    SessionPrefs.setScreenEffects(
+                        this@SessionActivity,
+                        e.copy(gamma = SessionPrefs.screenEffects(this@SessionActivity).gamma),
+                    )
+                } else {
+                    SessionPrefs.setScreenEffects(this@SessionActivity, e)
+                }
+                effects = e
                 e.push(upscaler)
             },
             onTextureAnisotropy = { value ->
@@ -1536,9 +1545,21 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         return id?.toString()
     }
 
+    private var steamUiFront = false
+
+    private fun applyGammaContext(steamUi: Boolean) {
+        steamUiFront = steamUi
+        val saved = SessionPrefs.screenEffects(this)
+        val g = if (steamUi) SessionPrefs.gammaSteam(this) ?: saved.gamma else saved.gamma
+        val e = effects.copy(gamma = g)
+        if (e == effects) return
+        effects = e
+        e.push(upscaler)
+    }
     private fun applyFrontGame(key: String?) {
         if (key == screenKeysGameKey) return
         screenKeysGameKey = key
+        applyGammaContext(key == null)
         val keys = screenKeys ?: return
         if (key != null) keys.switchLayout(if (key == "*") null else key)
         keys.visibility = if (screenKeysVisible()) View.VISIBLE else View.GONE
